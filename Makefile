@@ -4,7 +4,7 @@
 COMPOSE = docker compose -f infra/docker-compose.yml
 ALEMBIC = uv run alembic -c packages/db/alembic.ini
 
-.PHONY: help install lint format typecheck test check up down db-up db-down db-shell migrate migration seed capture schedule stream live watch
+.PHONY: help install lint format typecheck test check up down db-up db-down db-shell migrate migration seed backfill capture schedule stream live watch
 
 help:
 	@echo "install    Install Python (uv) and web (pnpm) dependencies"
@@ -20,6 +20,7 @@ help:
 	@echo "migrate    Apply database migrations (alembic upgrade head)"
 	@echo "migration  Generate a migration from model changes: make migration m=\"message\""
 	@echo "seed       Apply migrations, then add the default watchlist (idempotent)"
+	@echo "backfill   Store the last 45 days of daily closes (safe to re-run)"
 	@echo "capture    Fetch and store the latest price of every watchlist instrument once"
 	@echo "schedule   Capture on a loop, only during the sleep window (real mode)"
 	@echo "stream     Capture on a loop all the time, paced to the free-tier budget"
@@ -69,6 +70,9 @@ migration:
 
 seed: migrate
 	uv run python -m worker.seed
+
+backfill:
+	uv run python -m worker.jobs.backfill
 
 capture:
 	uv run python -m worker.jobs.overnight_capture

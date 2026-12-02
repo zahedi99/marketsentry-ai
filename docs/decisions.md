@@ -133,6 +133,10 @@ zero-shot, and the z-score applies established quant practice. Future options, a
 - Significance is deterministic, explainable and unit-tested.
 - The Sentinel must also surface news-only events, not only scored moves (build step 8).
 - Evals (step 9) compare score-only vs LLM-only vs hybrid on recorded nights.
+- Known simplification (decided 2026-12-02): Twelve Data includes near-flat weekend closes
+  for FX and gold, which lowers their typical move (gold 1.73% with weekends vs 2.15%
+  without, measured on 45 days). Kept as delivered for now; revisit if evals show FX or
+  gold moves are over-flagged.
 - Known simplification: overnight windows are shorter than a trading day, so "typical
   daily move" overstates the normal overnight move. Revisit with time-scaling if evals
   show it matters.

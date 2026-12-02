@@ -135,6 +135,15 @@ def test_daily_closes_requests_end_plus_one_day() -> None:
     assert params["end_date"] == "2026-10-03"
 
 
+def test_daily_closes_drops_days_outside_the_range() -> None:
+    # For crypto, Twelve Data includes end_date, so it returns the extra day we ask for.
+    closes = provider(reply(200, TIME_SERIES_OK)).daily_closes(
+        "BTC/USD", date(2026, 9, 28), date(2026, 9, 28)
+    )
+
+    assert [c.day for c in closes] == [date(2026, 9, 28)]
+
+
 def test_daily_closes_sorted_even_if_api_returns_newest_first() -> None:
     newest_first = {**TIME_SERIES_OK, "values": list(reversed(TIME_SERIES_OK["values"]))}
     closes = provider(reply(200, newest_first)).daily_closes(

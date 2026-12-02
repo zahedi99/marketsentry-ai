@@ -2,7 +2,8 @@
 
 Response facts this adapter relies on (verified against the live API, 2026-10-06):
 - prices arrive as strings, so they convert to Decimal exactly;
-- `end_date` is EXCLUSIVE, while our contract is inclusive, so we request end + 1 day;
+- `end_date` is EXCLUSIVE for stocks and FX but INCLUSIVE for crypto (2026-11-25). Our
+  contract is inclusive, so we request end + 1 day and drop anything outside the range;
 - an unknown symbol is HTTP 404; a range with no trading days is HTTP 400 "No data is
   available", which we treat as an empty result, not an error;
 - FX quotes have no volume.
@@ -60,7 +61,7 @@ class TwelveDataProvider:
                 symbol=symbol,
                 interval="1day",
                 start_date=start.isoformat(),
-                end_date=(end + timedelta(days=1)).isoformat(),  # API end is exclusive
+                end_date=(end + timedelta(days=1)).isoformat(),  # exclusive for stocks and FX
                 order="ASC",
             )
         except _NoData:
@@ -77,7 +78,8 @@ class TwelveDataProvider:
             ]
         except (KeyError, TypeError, ValueError, InvalidOperation, ValidationError) as exc:
             raise ProviderError(f"unexpected time_series response for {symbol}") from exc
-        return sorted(closes, key=lambda c: c.day)
+        # Crypto also returns end + 1, which may be an unfinished day: keep only our range.
+        return sorted((c for c in closes if start <= c.day <= end), key=lambda c: c.day)
 
     def latest_snapshot(self, symbol: str) -> PriceSnapshot:
         try:
