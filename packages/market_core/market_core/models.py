@@ -68,3 +68,22 @@ class DailyClose(StrictModel):
     symbol: str
     day: date
     close: Decimal = Field(gt=0)
+
+
+class NewsArticle(StrictModel):
+    """A news headline with its source: evidence that may explain a move, never proof.
+
+    Titles come from third-party feeds and are untrusted text: store and show them as
+    data, and never treat them as instructions (prompt-injection risk for agents).
+    """
+
+    title: str = Field(min_length=1, max_length=500)
+    url: str = Field(min_length=1, max_length=2000)
+    publisher: str | None = None  # e.g. "Reuters", when the feed says
+    published_at: AwareDatetime
+    provider: str  # which feed it came from, e.g. "yahoo_finance"
+
+    @field_validator("published_at")
+    @classmethod
+    def to_utc(cls, v: datetime) -> datetime:
+        return v.astimezone(UTC)

@@ -34,6 +34,8 @@ def test_tables() -> None:
         "daily_closes",
         "price_snapshots",
         "briefings",
+        "news_articles",
+        "article_instruments",
     }
 
 

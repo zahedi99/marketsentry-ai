@@ -16,8 +16,15 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import distinct_on, insert
 from sqlalchemy.orm import Session
 
-from market_core.models import AssetClass, DailyClose, Instrument, PriceSnapshot
-from ms_db.models import BriefingRow, DailyCloseRow, InstrumentRow, PriceSnapshotRow
+from market_core.models import AssetClass, DailyClose, Instrument, NewsArticle, PriceSnapshot
+from ms_db.models import (
+    ArticleInstrumentRow,
+    BriefingRow,
+    DailyCloseRow,
+    InstrumentRow,
+    NewsArticleRow,
+    PriceSnapshotRow,
+)
 
 
 def _key(symbol: str) -> str:
@@ -198,3 +205,65 @@ def get_briefing_body(session: Session, night: date, kind: str = "data_only") ->
     return session.scalars(
         select(BriefingRow.body).where(BriefingRow.night == night, BriefingRow.kind == kind)
     ).first()
+
+
+# --- news -----------------------------------------------------------------------
+
+
+def save_articles(session: Session, symbol: str, articles: Iterable[NewsArticle]) -> int:
+    """Store articles and link them to `symbol`. Returns how many links were new."""
+    new_links = 0
+    for article in articles:
+        stmt = (
+            insert(NewsArticleRow)
+            .values(
+                url=article.url,
+                title=article.title,
+                publisher=article.publisher,
+                published_at=article.published_at,
+                provider=article.provider,
+            )
+            .on_conflict_do_nothing(index_elements=[NewsArticleRow.url])
+        )
+        session.execute(stmt)
+        article_id = session.scalars(
+            select(NewsArticleRow.id).where(NewsArticleRow.url == article.url)
+        ).one()
+        link = (
+            insert(ArticleInstrumentRow)
+            .values(article_id=article_id, symbol=_key(symbol))
+            .on_conflict_do_nothing(
+                index_elements=[ArticleInstrumentRow.article_id, ArticleInstrumentRow.symbol]
+            )
+            .returning(ArticleInstrumentRow.id)
+        )
+        if session.execute(link).first() is not None:
+            new_links += 1
+    return new_links
+
+
+def articles_for(
+    session: Session, symbol: str, start: datetime, end: datetime, limit: int = 20
+) -> list[NewsArticle]:
+    """Stored articles linked to `symbol`, published in [start, end], newest first."""
+    rows = session.scalars(
+        select(NewsArticleRow)
+        .join(ArticleInstrumentRow, ArticleInstrumentRow.article_id == NewsArticleRow.id)
+        .where(
+            ArticleInstrumentRow.symbol == _key(symbol),
+            NewsArticleRow.published_at >= start,
+            NewsArticleRow.published_at <= end,
+        )
+        .order_by(NewsArticleRow.published_at.desc())
+        .limit(limit)
+    )
+    return [
+        NewsArticle(
+            title=r.title,
+            url=r.url,
+            publisher=r.publisher,
+            published_at=r.published_at,
+            provider=r.provider,
+        )
+        for r in rows
+    ]

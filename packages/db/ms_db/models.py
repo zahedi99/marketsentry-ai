@@ -89,3 +89,28 @@ class BriefingRow(Base):
     generated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+
+
+class NewsArticleRow(Base):
+    """A stored headline. The URL is unique: the same story from two feeds is stored once."""
+
+    __tablename__ = "news_articles"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    url: Mapped[str] = mapped_column(Text, unique=True)
+    title: Mapped[str] = mapped_column(Text)
+    publisher: Mapped[str | None] = mapped_column(String(200))
+    published_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    provider: Mapped[str] = mapped_column(String(50))
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ArticleInstrumentRow(Base):
+    """Which instruments an article was found for (one article can concern several)."""
+
+    __tablename__ = "article_instruments"
+    __table_args__ = (UniqueConstraint("article_id", "symbol"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    article_id: Mapped[int] = mapped_column(ForeignKey("news_articles.id", ondelete="CASCADE"))
+    symbol: Mapped[str] = mapped_column(ForeignKey("instruments.symbol"))

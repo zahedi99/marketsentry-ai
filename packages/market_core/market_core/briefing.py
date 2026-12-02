@@ -11,10 +11,10 @@ from decimal import Decimal
 from enum import StrEnum
 from zoneinfo import ZoneInfo
 
-from pydantic import AwareDatetime
+from pydantic import AwareDatetime, Field
 
 from market_core.analytics import compute_move
-from market_core.models import Instrument, Move, PriceSnapshot, StrictModel
+from market_core.models import Instrument, Move, NewsArticle, PriceSnapshot, StrictModel
 from market_core.significance import Level, Sensitivity, Significance, score_move
 
 # A price older than this, measured from bedtime, is too old to describe "last night".
@@ -35,6 +35,9 @@ class BriefingItem(StrictModel):
     move: Move | None = None
     significance: Significance | None = None
     note: str = ""
+    headlines: list[NewsArticle] = Field(
+        default_factory=list
+    )  # published during the night; context, not causes
 
 
 class Briefing(StrictModel):
@@ -73,13 +76,17 @@ def build_briefing(
     typical_moves: Mapping[str, Decimal | None],
     generated_at: datetime,
     sensitivity: Sensitivity = Sensitivity.NORMAL,
+    headlines: Mapping[str, Sequence[NewsArticle]] | None = None,
+    max_headlines: int = 3,
 ) -> Briefing:
     """Turn bedtime and wake-up prices into scored moves, one item per instrument.
 
     start_prices: the last stored price at or before window_start, per symbol.
     end_prices:   the last stored price at or before window_end, per symbol.
     typical_moves: from typical_move() over recent daily closes (None = not enough).
+    headlines: articles published during the window, per symbol, newest first.
     """
+    headlines = headlines or {}
     items: list[BriefingItem] = []
     for inst in instruments:
         start = start_prices.get(inst.symbol)
@@ -124,6 +131,7 @@ def build_briefing(
                 status=ItemStatus.MOVED,
                 move=move,
                 significance=significance,
+                headlines=list(headlines.get(inst.symbol, []))[:max_headlines],
             )
         )
 
@@ -165,6 +173,11 @@ def render_text(briefing: Briefing, tz: ZoneInfo) -> str:
                 f"{_price(m.start_price)} -> {_price(m.end_price)}"
             )
             lines.append(f"           {item.significance.reason}")
+            for article in item.headlines:
+                when = article.published_at.astimezone(tz)
+                by = f"{article.publisher}: " if article.publisher else ""
+                lines.append(f"           - {when:%H:%M} {by}{article.title}")
+                lines.append(f"             {article.url}")
         lines.append("")
 
     moved = briefing.with_status(ItemStatus.MOVED)
@@ -191,6 +204,7 @@ def render_text(briefing: Briefing, tz: ZoneInfo) -> str:
 
     lines.append(
         "Prices come from stored market data; moves are compared with each "
-        "instrument's usual daily range. No causes are claimed in this data-only briefing."
+        "instrument's usual daily range. Headlines are shown for context only: this "
+        "data-only briefing does not claim they caused any move."
     )
     return "\n".join(lines)

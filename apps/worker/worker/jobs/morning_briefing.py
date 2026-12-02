@@ -13,10 +13,11 @@ from zoneinfo import ZoneInfo
 from sqlalchemy.orm import Session
 
 from market_core.briefing import Briefing, build_briefing, render_text
-from market_core.models import PriceSnapshot
+from market_core.models import NewsArticle, PriceSnapshot
 from market_core.sessions import sleep_window_utc
 from market_core.significance import Sensitivity, typical_move
 from ms_db.repositories import (
+    articles_for,
     get_daily_closes,
     list_instruments,
     price_at_or_before,
@@ -53,6 +54,7 @@ def generate_briefing(
     start_prices: dict[str, PriceSnapshot | None] = {}
     end_prices: dict[str, PriceSnapshot | None] = {}
     typical: dict[str, Decimal | None] = {}
+    headlines: dict[str, list[NewsArticle]] = {}
     history_end = window_start.date() - timedelta(days=1)  # only closes before the night
     for inst in instruments:
         start_prices[inst.symbol] = price_at_or_before(session, inst.symbol, window_start)
@@ -61,6 +63,7 @@ def generate_briefing(
             session, inst.symbol, history_end - timedelta(days=HISTORY_DAYS), history_end
         )
         typical[inst.symbol] = typical_move([c.close for c in closes])
+        headlines[inst.symbol] = articles_for(session, inst.symbol, window_start, window_end)
 
     briefing = build_briefing(
         instruments,
@@ -71,6 +74,7 @@ def generate_briefing(
         typical_moves=typical,
         generated_at=datetime.now(UTC),
         sensitivity=sensitivity,
+        headlines=headlines,
     )
     text = render_text(briefing, ZoneInfo(tz))
     save_briefing(

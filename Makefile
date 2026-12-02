@@ -4,7 +4,7 @@
 COMPOSE = docker compose -f infra/docker-compose.yml
 ALEMBIC = uv run alembic -c packages/db/alembic.ini
 
-.PHONY: help install lint format typecheck test check up down db-up db-down db-shell migrate migration seed backfill briefing capture schedule stream live watch
+.PHONY: help install lint format typecheck test check up down db-up db-down db-shell migrate migration seed backfill news briefing capture schedule stream live watch
 
 help:
 	@echo "install    Install Python (uv) and web (pnpm) dependencies"
@@ -21,6 +21,7 @@ help:
 	@echo "migration  Generate a migration from model changes: make migration m=\"message\""
 	@echo "seed       Apply migrations, then add the default watchlist (idempotent)"
 	@echo "backfill   Store the last 45 days of daily closes (safe to re-run)"
+	@echo "news       Store headlines from the last 24h for every instrument (free RSS)"
 	@echo "briefing   Build and store last night's data-only briefing (night=YYYY-MM-DD optional)"
 	@echo "capture    Fetch and store the latest price of every watchlist instrument once"
 	@echo "schedule   Capture on a loop, only during the sleep window (real mode)"
@@ -74,6 +75,9 @@ seed: migrate
 
 backfill:
 	uv run python -m worker.jobs.backfill
+
+news:
+	uv run python -m worker.jobs.news_capture
 
 briefing:
 	uv run python -m worker.jobs.morning_briefing $(if $(night),--night $(night),)

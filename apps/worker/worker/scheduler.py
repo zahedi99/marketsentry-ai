@@ -61,6 +61,7 @@ def main() -> None:
     from ms_db.session import new_session
     from worker.config import load_environment, optional, required
     from worker.jobs.morning_briefing import generate_briefing, last_night
+    from worker.jobs.news_capture import capture_news, default_providers
     from worker.jobs.overnight_capture import (
         FREE_TIER_CALLS,
         FREE_TIER_PERIOD_SECONDS,
@@ -98,6 +99,7 @@ def main() -> None:
 
     provider = TwelveDataProvider(required("TWELVE_DATA_API_KEY"))
     limiter = RateLimiter(FREE_TIER_CALLS, FREE_TIER_PERIOD_SECONDS)
+    news_providers = default_providers()
     try:
         briefed: date | None = None
         while True:
@@ -110,7 +112,9 @@ def main() -> None:
             # Once a night's window has ended, write its briefing (once per night).
             night = last_night(now, sleep, wake, tz)
             if night != briefed:
+                start, end = sleep_window_utc(night, sleep, wake, tz)
                 with new_session() as session:
+                    capture_news(session, news_providers, start, end)
                     generate_briefing(session, night, sleep, wake, tz)
                     session.commit()
                 log.info("briefing for the night of %s stored", night)
