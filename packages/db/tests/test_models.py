@@ -29,7 +29,12 @@ def fk_target(column: Column[object]) -> str:
 
 
 def test_tables() -> None:
-    assert set(Base.metadata.tables) == {"instruments", "daily_closes", "price_snapshots"}
+    assert set(Base.metadata.tables) == {
+        "instruments",
+        "daily_closes",
+        "price_snapshots",
+        "briefings",
+    }
 
 
 def test_classes_map_to_tables() -> None:

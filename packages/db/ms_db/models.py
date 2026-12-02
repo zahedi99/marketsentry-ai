@@ -2,6 +2,7 @@
 
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import (
     BigInteger,
@@ -11,9 +12,11 @@ from sqlalchemy import (
     MetaData,
     Numeric,
     String,
+    Text,
     UniqueConstraint,
     func,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 # Predictable constraint names, so migrations can find and change them later.
@@ -66,5 +69,23 @@ class PriceSnapshotRow(Base):
     source: Mapped[str] = mapped_column(String(50))
     # When we stored it: filled in by Postgres.
     captured_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class BriefingRow(Base):
+    """One morning briefing. Re-generating the same night replaces it (one per night+kind)."""
+
+    __tablename__ = "briefings"
+    __table_args__ = (UniqueConstraint("night", "kind"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    night: Mapped[date] = mapped_column(Date)  # local date the user went to sleep
+    kind: Mapped[str] = mapped_column(String(20))  # "data_only" now; "agent" in step 8
+    window_start: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    window_end: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    body: Mapped[str] = mapped_column(Text)  # the readable briefing
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB)  # structured data behind it
+    generated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

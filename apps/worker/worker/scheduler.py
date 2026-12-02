@@ -14,7 +14,7 @@ import argparse
 import logging
 import math
 import time
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from datetime import time as clock_time
 from zoneinfo import ZoneInfo
 
@@ -60,6 +60,7 @@ def main() -> None:
     from ms_db.repositories import list_instruments
     from ms_db.session import new_session
     from worker.config import load_environment, optional, required
+    from worker.jobs.morning_briefing import generate_briefing, last_night
     from worker.jobs.overnight_capture import (
         FREE_TIER_CALLS,
         FREE_TIER_PERIOD_SECONDS,
@@ -98,6 +99,7 @@ def main() -> None:
     provider = TwelveDataProvider(required("TWELVE_DATA_API_KEY"))
     limiter = RateLimiter(FREE_TIER_CALLS, FREE_TIER_PERIOD_SECONDS)
     try:
+        briefed: date | None = None
         while True:
             now = datetime.now(UTC)
             if args.always or in_sleep_window(now, sleep, wake, tz):
@@ -105,6 +107,14 @@ def main() -> None:
                     capture_snapshots(session, provider, source="twelve_data", limiter=limiter)
             else:
                 log.info("outside the sleep window, not capturing")
+            # Once a night's window has ended, write its briefing (once per night).
+            night = last_night(now, sleep, wake, tz)
+            if night != briefed:
+                with new_session() as session:
+                    generate_briefing(session, night, sleep, wake, tz)
+                    session.commit()
+                log.info("briefing for the night of %s stored", night)
+                briefed = night
             time.sleep(interval)
     except KeyboardInterrupt:
         log.info("scheduler stopped")

@@ -9,14 +9,15 @@ duplicates: a requirement for worker jobs.
 """
 
 from collections.abc import Iterable, Sequence
-from datetime import date
+from datetime import date, datetime
+from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import distinct_on, insert
 from sqlalchemy.orm import Session
 
 from market_core.models import AssetClass, DailyClose, Instrument, PriceSnapshot
-from ms_db.models import DailyCloseRow, InstrumentRow, PriceSnapshotRow
+from ms_db.models import BriefingRow, DailyCloseRow, InstrumentRow, PriceSnapshotRow
 
 
 def _key(symbol: str) -> str:
@@ -139,3 +140,61 @@ def latest_snapshots(
         )
         for row in session.scalars(query)
     }
+
+
+def price_at_or_before(session: Session, symbol: str, moment: datetime) -> PriceSnapshot | None:
+    """The last stored snapshot quoted at or before `moment` (None if there is none)."""
+    row = session.scalars(
+        select(PriceSnapshotRow)
+        .where(PriceSnapshotRow.symbol == _key(symbol), PriceSnapshotRow.observed_at <= moment)
+        .order_by(PriceSnapshotRow.observed_at.desc())
+        .limit(1)
+    ).first()
+    if row is None:
+        return None
+    return PriceSnapshot(
+        symbol=row.symbol, observed_at=row.observed_at, price=row.price, volume=row.volume
+    )
+
+
+# --- briefings ------------------------------------------------------------------
+
+
+def save_briefing(
+    session: Session,
+    *,
+    night: date,
+    kind: str,
+    window_start: datetime,
+    window_end: datetime,
+    body: str,
+    payload: dict[str, Any],
+) -> None:
+    """Store a briefing; generating the same night and kind again replaces it."""
+    values = {
+        "night": night,
+        "kind": kind,
+        "window_start": window_start,
+        "window_end": window_end,
+        "body": body,
+        "payload": payload,
+    }
+    stmt = insert(BriefingRow).values(values)
+    stmt = stmt.on_conflict_do_update(
+        index_elements=[BriefingRow.night, BriefingRow.kind],
+        set_={
+            "window_start": stmt.excluded.window_start,
+            "window_end": stmt.excluded.window_end,
+            "body": stmt.excluded.body,
+            "payload": stmt.excluded.payload,
+            "generated_at": func.now(),
+        },
+    )
+    session.execute(stmt)
+
+
+def get_briefing_body(session: Session, night: date, kind: str = "data_only") -> str | None:
+    """The stored text of one night's briefing, if it exists."""
+    return session.scalars(
+        select(BriefingRow.body).where(BriefingRow.night == night, BriefingRow.kind == kind)
+    ).first()
